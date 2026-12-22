@@ -11,12 +11,14 @@ What is the best way to quote, and how much do the usual rules of thumb cost?
 | how you quote (5 rounds) | opening bid / ask | expected points | share of the best |
 |---|---:|---:|---:|
 | optimal | 8 / 13 | 2.1799 | 100% |
-| work out the odds after each trade, but ignore future rounds | 8 / 13 | 2.1784 | 99.9% |
+| work out the odds after each trade, but ignore future rounds | 8 / 13 | 2.1422 to 2.1784 | 98.3% to 99.9% |
 | move both prices 1 toward each trade | 8 / 13 | 2.0974 | 96.2% |
 | move both prices 2 toward each trade | 7 / 13 | 2.0493 | 94.0% |
-| never move | 7 / 13 | 1.6204 | 74.3% |
+| never move | 8 / 13 | 1.6204 | 74.3% |
 
-Each rule of thumb gets its own best opening quote. Every number is exact: the solver uses integers
+Each rule of thumb gets its own best opening quote; where several are equally good the narrowest is shown.
+The second row is a range because a player who ignores the future often has several equally good quotes,
+and which one they pick changes what they learn. Moves stop at 3 and 18, keeping the spread the same. Every number is exact: the solver uses integers
 throughout, and nothing is simulated or rounded until it is printed.
 
 ## What it shows
@@ -26,11 +28,12 @@ throughout, and nothing is simulated or rounded until it is printed.
 - **A rule you can do in your head gets most of that.** Moving both prices one step toward whoever
   just traded earns 96%.
 - **Quoting to learn hardly pays here.** You could quote at a worse price now to learn more for later.
-  With a third of traders informed, a player who never does that loses only 0.0015 points a game.
+  With a third of traders informed, a player who never does that loses between 0.0015 and 0.038 points a
+  game, under 2%, depending on how they choose between equally good quotes.
 - **It pays when most traders are informed.** In a three-round game with 10 of 12 traders informed,
   the player who ignores the future earns 0.028 and the best play earns 0.110.
-- **Too tight costs more than too wide.** Opening at 10 / 11 gives up 0.73 of 2.18 points. Opening
-  at 7 / 14 gives up 0.03.
+- **Too tight costs more than too wide.** Against the best opening, 8 / 13, being two steps tighter on
+  each side (10 / 11) gives up 0.73 of 2.18 points. Two steps wider (6 / 15) gives up 0.17.
 
 ## Rules
 
@@ -70,7 +73,7 @@ the rest of a game in the browser after each trade.
 - With nobody informed, five rounds are worth five single rounds. With everybody informed, the best
   possible profit is 0.
 - Mirroring the game (V → 21 − V) leaves every value unchanged.
-- No rule of thumb, from any opening quote, beats the solver.
+- No rule of thumb, from any opening quote, beats the solver in games of up to four rounds.
 - 64-bit and 128-bit integers agree at full depth, so nothing overflows.
 - 400,000 simulated games agree with the solved value.
 - The browser build gives the same numbers as the native one.
@@ -78,7 +81,7 @@ the rest of a game in the browser after each trade.
 ## Run
 
 ```bash
-make -j4 test  # about 10 s
+make -j4 test  # about 25 s
 make study     # rewrites results/study.json and prints the tables
 make wasm && node --test tests/wasm.test.mjs   # needs Emscripten; run `make study` first
 ```

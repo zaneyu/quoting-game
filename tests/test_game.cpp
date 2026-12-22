@@ -99,7 +99,7 @@ static void known_cases() {
     // Nobody informed: nothing to learn, so T rounds are worth exactly T single rounds.
     const Game<I> noise({3, 6, 0, 1});
     I d = 1;
-    for (int t = 1; t <= 4; ++t, d *= noise.denom())
+    for (int t = 1; t <= 5; ++t, d *= noise.denom())
         CHECK(noise.value(noise.prior(), t) == I(t) * noise.value(noise.prior(), 1) * d);
     // Everybody informed: every trade loses, so the best you can do is never trade.
     const Game<I> sharks({3, 6, 1, 1});
@@ -125,7 +125,14 @@ static void policies() {
         const I best = g.value(g.prior(), t);
         // Re-solving after every trade must earn exactly what the first solve promised.
         CHECK(policy_value<I>(g, optimal<I>(), s) == best);
-        CHECK(policy_value<I>(g, myopic<I>(), s) <= best);
+        const I lucky = myopic_value(g, g.prior(), t, false), unlucky = myopic_value(g, g.prior(), t, true);
+        CHECK(unlucky <= lucky && lucky <= best);
+        // Always taking the narrowest of the tied quotes is one of the ways to break ties.
+        const Policy<I> narrow = [](const Game<I>& h, const View<I>& x) {
+            return h.quotes()[Game<I>::best_index(h.quote_values(x.belief, 1), h.quotes())];
+        };
+        const I one = policy_value<I>(g, narrow, s);
+        CHECK(unlucky <= one && one <= lucky);
         for (const Quote q : g.quotes())
             for (int step : {0, 1, 2}) CHECK(policy_value<I>(g, shift<I>(q, step), s) <= best);
     }
