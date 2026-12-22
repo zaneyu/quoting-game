@@ -1,0 +1,3 @@
+build/
+web/game.wasm
+.DS_Store

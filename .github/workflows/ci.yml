@@ -1,0 +1,28 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - {os: ubuntu-latest, cxx: g++}
+          - {os: ubuntu-latest, cxx: clang++}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 test CXX=${{ matrix.cxx }}
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 test CXX=clang++ CXXFLAGS="-std=c++20 -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+  study-and-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The committed results are what the code prints
+        run: make study CXX=g++ && git diff --exit-code results/study.json
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.2
+      - run: make wasm && node --test tests/wasm.test.mjs
