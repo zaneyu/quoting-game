@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../include/policy.hpp"
+#include "../include/prompts.hpp"
 
 using namespace qg;
 using I = int64_t;
@@ -15,6 +16,13 @@ static double scaled(const Game<Num>& g, Num v, Num weight, int rounds) {
     double s = double(v) / double(weight);
     for (int i = 0; i < rounds; ++i) s /= double(g.denom());
     return s;
+}
+
+// best_index for doubles, where equal quotes can differ in the last digits.
+static std::size_t narrowest(std::vector<double> v, const std::vector<Quote>& q) {
+    const double top = *std::max_element(v.begin(), v.end());
+    for (double& x : v) x = x > top - 1e-9 * std::abs(top) ? 1 : 0;
+    return Game<double>::best_index(v, q);
 }
 
 #define json(...) (out ? std::fprintf(out, __VA_ARGS__) : 0)
@@ -99,7 +107,7 @@ int main(int argc, char** argv) {
     std::printf("\ninformed share, 3 rounds: opening quote, value, myopic learner (luckiest and unluckiest ties)\n");
     json(" \"informed\": [");
     for (int k = 0; k <= 12; ++k) {
-        const Game<I> h({3, 6, k, 12});
+        const Game<I> h({k, 12});
         const auto v = h.quote_values(h.prior(), 3);
         const auto i = Game<I>::best_index(v, h.quotes());
         const double x = scaled(h, v[i], h.total(h.prior()), 3);
@@ -109,6 +117,39 @@ int main(int argc, char** argv) {
         json("%s{\"share\": %.4f, \"bid\": %d, \"ask\": %d, \"value\": %.6f, \"myopic\": %.6f, \"myopicLow\": %.6f}", k ? ", " : "",
              k / 12.0, h.quotes()[i].bid + 3, h.quotes()[i].ask + 3, x, hi, lo);
     }
-    json("]\n}\n");
+    json("],\n");
+
+    // The questions the page asks. Doubles: two of them outgrow 64-bit integers.
+    std::printf("\nprompt    rounds  best opening   value  one step          two steps         never move\n");
+    json(" \"prompts\": [");
+    bool first = true;
+    for (const Prompt& p : prompts()) {
+        const Game<double> h(p.rules);
+        const View<double> s{h.prior(), p.rounds, true, {}, {}};
+        const double w = h.total(h.prior());
+        auto at = [&](Quote q) { return std::pair{q.bid + h.low(), q.ask + h.low()}; };
+        const auto v = h.quote_values(h.prior(), p.rounds);
+        const auto i = narrowest(v, h.quotes());
+        const double x = scaled(h, v[i], w, p.rounds);
+        std::printf("%-8s  %6d  %2d / %2d      %7.4f", p.id, p.rounds, at(h.quotes()[i]).first, at(h.quotes()[i]).second, x);
+        json("%s\n  {\"id\": \"%s\", \"rounds\": %d, \"informed\": [%d, %d], \"low\": %d, \"count\": [", first ? "" : ",", p.id,
+             p.rounds, p.rules.informed, p.rules.den, p.rules.low);
+        for (std::size_t k = 0; k < p.rules.count.size(); ++k) json("%s%lld", k ? ", " : "", (long long)p.rules.count[k]);
+        json("],\n   \"bid\": %d, \"ask\": %d, \"value\": %.6f", at(h.quotes()[i]).first, at(h.quotes()[i]).second, x);
+        for (auto [id, step] : {std::pair{"step1", 1}, std::pair{"step2", 2}, std::pair{"fixed", 0}}) {
+            std::vector<double> u;
+            for (const Quote q : h.quotes()) u.push_back(policy_value<double>(h, shift<double>(q, step), s));
+            const auto j = narrowest(u, h.quotes());
+            const double y = scaled(h, u[j], w, p.rounds);
+            std::printf("  %2d/%2d %.4f %3.0f%%", at(h.quotes()[j]).first, at(h.quotes()[j]).second, y, 100 * y / x);
+            json(", \"%s\": {\"bid\": %d, \"ask\": %d, \"value\": %.6f}", id, at(h.quotes()[j]).first, at(h.quotes()[j]).second, y);
+        }
+        std::printf("\n");
+        json(",\n   \"opening\": [");
+        for (std::size_t k = 0; k < v.size(); ++k) json("%s%.6f", k ? ", " : "", scaled(h, v[k], w, p.rounds));
+        json("]}");
+        first = false;
+    }
+    json("\n ]\n}\n");
     if (out) std::fclose(out);
 }

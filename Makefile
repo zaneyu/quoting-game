@@ -1,6 +1,6 @@
 CXX ?= c++
 CXXFLAGS ?= -std=c++20 -O3 -Wall -Wextra -Werror
-HDR = include/game.hpp include/policy.hpp
+HDR = include/game.hpp include/policy.hpp include/prompts.hpp
 
 .PHONY: all test study wasm clean
 all: build/test_game build/study
@@ -13,7 +13,7 @@ build/study: src/study.cpp $(HDR)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-TESTS = rules brute policies overflow simulation
+TESTS = rules brute policies overflow prompts simulation
 test: $(TESTS:%=test-%)
 test-%: build/test_game
 	./build/test_game $*

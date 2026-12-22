@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../include/policy.hpp"
+#include "../include/prompts.hpp"
 
 using namespace qg;
 using I = int64_t;
@@ -23,15 +24,11 @@ static int checks = 0;
 // The definition of the game, written without any of the solver's shortcuts: probabilities
 // from the rules, no shared states, no closed-form last round, floating point throughout.
 static double brute(const Rules& r, std::vector<double> belief, int rounds, std::vector<double>* top = nullptr) {
-    const int n = r.dice * (r.sides - 1) + 1;
-    std::vector<double> roll(n, 0.0);
-    int combos = 1;
-    for (int d = 0; d < r.dice; ++d) combos *= r.sides;
-    for (int c = 0; c < combos; ++c) {
-        int s = 0, x = c;
-        for (int d = 0; d < r.dice; ++d) s += x % r.sides, x /= r.sides;
-        roll[s] += 1.0 / combos;
-    }
+    const int n = int(r.count.size());
+    double all = 0;
+    for (auto c : r.count) all += double(c);
+    std::vector<double> roll;
+    for (auto c : r.count) roll.push_back(double(c) / all);
     if (belief.empty()) belief = roll;
     const double inf = double(r.informed) / r.den;
     double best = -1e300;
@@ -67,8 +64,9 @@ static double scaled(const Game<Num>& g, Num v, Num weight, int rounds) {
 }
 
 static void against_brute_force() {
-    for (Rules r : {Rules{1, 6, 1, 3}, Rules{2, 3, 1, 2}, Rules{2, 4, 0, 1}, Rules{1, 5, 1, 1}, Rules{3, 6, 1, 3}}) {
-        const int deepest = r.dice == 3 ? 2 : 3;
+    for (Rules r : {Rules{1, 3, 1, detail::dice(1, 6)}, Rules{1, 2, 2, detail::dice(2, 3)}, Rules{0, 1, 2, detail::dice(2, 4)},
+                    Rules{1, 1, 1, detail::dice(1, 5)}, Rules{1, 3, 0, {1, 0, 7, 2, 4}}, Rules{}}) {
+        const int deepest = r.count.size() > 10 ? 2 : 3;
         const Game<I> g(r);
         for (int t = 1; t <= deepest; ++t) {
             std::vector<double> want;
@@ -80,7 +78,7 @@ static void against_brute_force() {
         }
     }
     // Depth 4 exercises two stored levels and out-of-order outcomes.
-    const Rules tiny{1, 4, 1, 3};
+    const Rules tiny{1, 3, 1, detail::dice(1, 4)};
     const Game<I> g(tiny);
     CHECK(std::abs(scaled(g, g.value(g.prior(), 4), g.total(g.prior()), 4) - brute(tiny, {}, 4)) < 1e-9);
 }
@@ -97,12 +95,12 @@ static void rules_hold() {
 
 static void known_cases() {
     // Nobody informed: nothing to learn, so T rounds are worth exactly T single rounds.
-    const Game<I> noise({3, 6, 0, 1});
+    const Game<I> noise({0, 1});
     I d = 1;
     for (int t = 1; t <= 5; ++t, d *= noise.denom())
         CHECK(noise.value(noise.prior(), t) == I(t) * noise.value(noise.prior(), 1) * d);
     // Everybody informed: every trade loses, so the best you can do is never trade.
-    const Game<I> sharks({3, 6, 1, 1});
+    const Game<I> sharks({1, 1});
     for (int t = 1; t <= 4; ++t) CHECK(sharks.value(sharks.prior(), t) == 0);
 }
 
@@ -146,6 +144,46 @@ static void no_overflow_at_five() {
     const auto a = g.quote_values(g.prior(), 5);
     const auto b = w.quote_values(w.prior(), 5);
     for (std::size_t i = 0; i < a.size(); ++i) CHECK(Wide(a[i]) == b[i]);
+}
+
+// Each prompt's chances, counted straight from the question, and its solution against the rules.
+static void prompts_hold() {
+    std::vector<std::vector<int64_t>> want(6);
+    auto tally = [](std::vector<int64_t>& c, int i) {
+        if (int(c.size()) <= i) c.resize(i + 1, 0);
+        ++c[i];
+    };
+    for (int a = 1; a <= 6; ++a)
+        for (int b = 1; b <= 6; ++b) {
+            tally(want[3], 5 + a + b - 7);
+            for (int c = 1; c <= 6; ++c) tally(want[0], a + b + c - 3), tally(want[5], a + b + c - 3);
+        }
+    for (int a = 1; a <= 13; ++a)  // rank pairs: 6 ways to be dealt a pair, 16 otherwise
+        for (int b = a; b <= 13; ++b)
+            for (int k = 0; k < (a == b ? 6 : 16); ++k) tally(want[1], a + b - 2);
+    for (unsigned f = 0; f < 1024; ++f) tally(want[2], __builtin_popcount(f));
+    for (int a = 1; a <= 20; ++a)
+        for (int b = 1; b <= 20; ++b)
+            for (int c = 1; c <= 20; ++c) tally(want[4], std::max({a, b, c}) - 1);
+    const auto all = prompts();
+    CHECK(all.size() == want.size());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const Rules& r = all[i].rules;
+        CHECK(r.count == want[i]);
+        const Game<Wide> exact(r);
+        const Game<double> fast(r);  // what the browser uses where 64-bit integers would overflow
+        for (int t = 1; t <= 3; ++t) {
+            const auto a = exact.quote_values(exact.prior(), t);
+            const auto b = fast.quote_values(fast.prior(), t);
+            for (std::size_t q = 0; q < a.size(); ++q)
+                CHECK(std::abs(scaled(exact, a[q], exact.total(exact.prior()), t) - scaled(fast, b[q], fast.total(fast.prior()), t)) < 1e-10);
+        }
+        std::vector<double> top;
+        brute(r, {}, 1, &top);
+        const auto v = exact.quote_values(exact.prior(), 1);
+        for (std::size_t q = 0; q < v.size(); ++q)
+            CHECK(std::abs(scaled(exact, v[q], exact.total(exact.prior()), 1) - top[q]) < 1e-9);
+    }
 }
 
 static void simulation() {
@@ -205,6 +243,7 @@ int main(int argc, char** argv) {
     group("brute", against_brute_force);
     group("policies", policies);
     group("overflow", no_overflow_at_five);
+    group("prompts", prompts_hold);
     group("simulation", simulation);
     if (!ran) return std::printf("no test group called %s\n", only.c_str()), 1;
     std::printf("ok, %d checks\n", checks);

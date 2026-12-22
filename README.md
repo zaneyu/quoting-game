@@ -18,8 +18,23 @@ What is the best way to quote, and how much do the usual rules of thumb cost?
 
 Each rule of thumb gets its own best opening quote; where several are equally good the narrowest is shown.
 The second row is a range because a player who ignores the future often has several equally good quotes,
-and which one they pick changes what they learn. Moves stop at 3 and 18, keeping the spread the same. Every number is exact: the solver uses integers
-throughout, and nothing is simulated or rounded until it is printed.
+and which one they pick changes what they learn. Moves stop at 3 and 18, keeping the spread the same. Every
+number in this table is exact: the solver uses integers throughout, and nothing is simulated or rounded until
+it is printed.
+
+The same solver prices five more prompts. One trader in three knows the answer except where stated. The last
+three columns are each rule's share of the best possible profit, from its own best opening quote.
+
+| make me a market on | traders | best opening | expected points | move 1 | move 2 | never move |
+|---|---:|---:|---:|---:|---:|---:|
+| sum of three dice | 5 | 8 / 13 | 2.1799 | 96% | 94% | 74% |
+| total of two cards from one deck, ace 1 to king 13 | 4 | 9 / 19 | 3.6065 | 96% | 99% | 85% |
+| heads in ten coin flips | 5 | 4 / 6 | 0.7628 | 95% | 80% | 67% |
+| sum of three dice, one shown to be a 5 | 5 | 10 / 14 | 1.7379 | 96% | 90% | 75% |
+| highest of three 20-sided dice | 4 | 11 / 18 | 2.6822 | 97% | 91% | 84% |
+| sum of three dice, two traders in three know it | 5 | 7 / 14 | 0.9547 | 73% | 88% | 24% |
+
+**You can play all six at [zheyuan-yu.pages.dev/quoting-game](https://zheyuan-yu.pages.dev/quoting-game).**
 
 ## What it shows
 
@@ -34,8 +49,14 @@ throughout, and nothing is simulated or rounded until it is printed.
   the player who ignores the future earns 0.028 and the best play earns 0.110.
 - **Too tight costs more than too wide.** Against the best opening, 8 / 13, being two steps tighter on
   each side (10 / 11) gives up 0.73 of 2.18 points. Two steps wider (6 / 15) gives up 0.17.
+- **Moving one step stops working when most traders know.** With two traders in three informed, one step
+  toward each trade earns 73% of the best and two steps earn 88%. A trade from a
+  better-informed crowd should move you further.
 
 ## Rules
+
+These are for the first prompt. The others change what V is, how many traders come and how many know it
+([`include/prompts.hpp`](include/prompts.hpp)); an uninformed trader always goes on a fresh draw of the same kind.
 
 - V is the sum of three six-sided dice, 3 to 18. It is never shown until the end.
 - Each round you quote integers 3 ≤ bid < ask ≤ 18. One trader arrives, for one unit.
@@ -59,10 +80,12 @@ solve completely:
    that is 573,800 states instead of 3.4 million sequences.
 2. **Everything is an integer.** Each action's probability is a whole number over 648, and the value of
    a belief scales with it. If beliefs are never normalised, the whole recursion runs in 64-bit integers.
-   The largest possible total, 216 × 648⁵ × 75, still fits.
+   The largest possible total, 216 × 648⁵ × 75, still fits. The cards,
+   coins and 20-sided dice have larger totals, so the prompts table is solved in double precision, and so are
+   those three in the browser.
 
 The last round has a closed form using running sums, so it is never stored. The code is one header,
-[`include/game.hpp`](include/game.hpp). It also compiles to a 17 KB WebAssembly file that solves
+[`include/game.hpp`](include/game.hpp). It also compiles to a 26 KB WebAssembly file that solves
 the rest of a game in the browser after each trade.
 
 ## Tests
@@ -75,13 +98,15 @@ the rest of a game in the browser after each trade.
 - Mirroring the game (V → 21 − V) leaves every value unchanged.
 - No rule of thumb, from any opening quote, beats the solver in games of up to four rounds.
 - 64-bit and 128-bit integers agree at full depth, so nothing overflows.
+- Each prompt's chances match a direct count of every roll, deal or flip. Its values match the brute-force
+  version for one round, and doubles match 128-bit integers for up to three.
 - 400,000 simulated games agree with the solved value.
-- The browser build gives the same numbers as the native one.
+- The browser build gives the same numbers as the native one, for every prompt.
 
 ## Run
 
 ```bash
-make -j4 test  # about 25 s
+make -j4 test  # about 25 s; `make -j6 test` runs every group at once
 make study     # rewrites results/study.json and prints the tables
 make wasm && node --test tests/wasm.test.mjs   # needs Emscripten; run `make study` first
 ```

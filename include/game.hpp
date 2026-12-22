@@ -1,10 +1,10 @@
 // The "make me a market" game, solved exactly.
 //
-// A value V (the sum of three dice) is rolled and hidden. For a fixed number of rounds you
+// A value V (by default the sum of three dice) is drawn and hidden. For a fixed number of rounds you
 // quote a whole-number bid and ask, bid < ask, and one new trader arrives:
 //   - with probability informed/den the trader knows V: buys if V > ask, sells if V < bid;
-//   - otherwise the trader values the thing at U, an independent roll of the same dice, and
-//     buys if U > ask, sells if U < bid.
+//   - otherwise the trader values the thing at U, an independent draw from the same
+//     chances, and buys if U > ask, sells if U < bid.
 // Anyone else passes. Every trade is for one unit and settles at V at the end, so a sale at
 // the ask earns ask - V and a purchase at the bid earns V - bid.
 //
@@ -23,10 +23,11 @@
 namespace qg {
 
 struct Rules {
-    int dice = 3;
-    int sides = 6;
     int informed = 1;  // informed / den of the traders know V
     int den = 3;
+    int low = 3;  // the smallest value V can take
+    // Relative chance of low, low + 1, ... The default is the sum of three dice.
+    std::vector<int64_t> count = {1, 3, 6, 10, 15, 21, 25, 27, 27, 25, 21, 15, 10, 6, 3, 1};
 };
 
 enum class Outcome { Buy, Sell, Pass };  // what the trader did
@@ -44,17 +45,11 @@ public:
     using Weights = std::array<Num, kMax>;
 
     explicit Game(Rules r) : rules_(r) {
-        if (r.dice < 1 || r.sides < 2 || r.den < 1 || r.informed < 0 || r.informed > r.den)
+        const auto& count = rules_.count;
+        n_ = int(count.size());
+        if (n_ < 2 || n_ > kMax || r.den < 1 || r.informed < 0 || r.informed > r.den ||
+            *std::min_element(count.begin(), count.end()) < 0)
             throw std::invalid_argument("bad rules");
-        n_ = r.dice * (r.sides - 1) + 1;
-        if (n_ > kMax) throw std::invalid_argument("too many values");
-        std::vector<int64_t> count{1};
-        for (int d = 0; d < r.dice; ++d) {
-            std::vector<int64_t> next(count.size() + r.sides - 1, 0);
-            for (std::size_t i = 0; i < count.size(); ++i)
-                for (int s = 0; s < r.sides; ++s) next[i + s] += count[i];
-            count = next;
-        }
         int64_t total = 0;
         for (int i = 0; i < n_; ++i) {
             prior_[i] = Num(count[i]);
@@ -82,7 +77,7 @@ public:
     }
 
     int size() const { return n_; }
-    int low() const { return rules_.dice; }             // value of index 0
+    int low() const { return rules_.low; }  // value of index 0
     Num denom() const { return denom_; }
     const Weights& prior() const { return prior_; }
     const std::vector<Quote>& quotes() const { return quotes_; }  // indices, not prices
